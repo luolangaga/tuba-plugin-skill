@@ -26,7 +26,7 @@ description: 从零陪新手制作图吧工具箱 CE 插件，分轮提问，检
 - 同一领域的多个操作共用一个工具入口。无界面动作用 ExecuteAsync，有界面优先用 Xaml 和事件绑定。使用 XamlPath 时将文件打进包。Xaml、XamlPath、CreateContent、ExecuteAsync 四选一。
 - API v2 的入口实现 ITubaPlugin.Register(IPluginHost)，用 RegisterTool(PluginToolDefinition) 注册工具。插件页需要「打开」时用 RegisterOpen，确保 OpenToolAsync 指向真实的工具 ID。
 - 先查 [API 与打包约定](references/plugin-api.md) 再调用服务或修改权限。按需声明 icons 等能力，处理服务缺失。只有确需访问宿主内部对象时才讨论 fullTrust。它使插件依赖宿主实现，不能提供隔离。
-- 动画、窄窗口、全屏暂停与卸载清理按[交互和性能指南](references/widgets.md)处理。SDK 2.3.0 没有公开桌面卡片注册接口。如果用户要固定到桌面，明确宿主改动范围，不要虚构 RegisterWidget 或把普通工具页当成桌面卡片。
+- 动画、窄窗口、全屏暂停与卸载清理按[交互和性能指南](references/widgets.md)处理。SDK 2.3.0 没有公开桌面卡片注册接口。本地宿主源码可能提供 ShowOnDashboard 快捷入口，但公开 NuGet 2.3.0 包中没有此属性。先检查项目引用的真实程序集，向用户说明快捷入口和自定义实时卡片的区别。如果用户要固定到桌面，明确宿主改动范围，不要虚构 RegisterWidget 或把普通工具页当成桌面卡片。
 
 ## 构建与验收
 
