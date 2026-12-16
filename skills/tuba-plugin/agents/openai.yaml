@@ -1,4 +1,4 @@
 interface:
-  display_name: "图吧工具箱插件开发"
-  short_description: "开发、调试和打包图吧工具箱 CE 的 API v2 插件，并验证清单和宿主行为"
-  default_prompt: "使用 $tuba-plugin 帮我开发一个图吧工具箱插件，并验证生成的 NuGet 包。"
+  display_name: "图吧工具箱插件开发向导"
+  short_description: "从想法聊起，检查环境，制作并测试图吧插件，手把手教你上传到 NuGet"
+  default_prompt: "请用 $tuba-plugin 带我从零制作插件。先问我想解决什么问题，每轮问一两件事，再带我完成开发和发布。"
