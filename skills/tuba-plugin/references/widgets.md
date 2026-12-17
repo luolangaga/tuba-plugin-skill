@@ -1,6 +1,43 @@
 # 小组件开发指南
 
-适用于图吧工具箱 CE 的 WinUI 3 宿主。下面的源码路径均从 TubaWinUi3.WinUI3 起算。插件作者可以复用本页的交互、样式和生命周期建议。PluginSdk 2.3.0 的 API v2 提供工具页与启动钩子，尚无注册桌面卡片的公开接口。当前仓库源码中的 PluginToolDefinition.ShowOnDashboard 可声明使用工具名称、说明与启动操作的快捷入口，卡片由宿主绘制。实测 nuget.org 的 2.3.0 程序集没有该属性，使用公开包时不要设置。制作插件时请先阅读[插件开发文档](plugin-api.md)。
+SDK 2.5.0 新增原生小组件接口。SDK 2.4.0 的 ShowOnDashboard 仅提供工具快捷入口。先核对目标宿主和实际还原的包。
+
+## 直接在卡片里写界面
+
+安装带有 RegisterWidget 的 SDK 和宿主后，在 ITubaPlugin.Register 中注册。以下代码需要引用宿主兼容的 Microsoft.WindowsAppSDK，并导入 Microsoft.UI.Xaml.Controls。小卡用 XAML 创建按钮，大卡用 C# 创建可交互控件。
+
+```csharp
+host.RegisterWidget(new()
+{
+    Id = "games",
+    Name = "我的游戏",
+    FullBleed = true,
+    ExpandOnTap = false,
+    CreateContent = context =>
+    {
+        if (!context.IsExpanded)
+        {
+            context.Initialize = root =>
+                ((Button)root).Click += (_, _) => context.Expand();
+            return """<Button xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Content="查看游戏" />""";
+        }
+
+        var back = new Button { Content = "收起" };
+        back.Click += (_, _) => context.Collapse();
+        return new StackPanel
+        {
+            Padding = new Microsoft.UI.Xaml.Thickness(24),
+            Children = { new TextBlock { Text = "我的游戏" }, back }
+        };
+    }
+});
+```
+
+- CreateContent 可直接返回新的 Grid、UserControl、其他 FrameworkElement 或运行时 XAML 字符串。用 context.Initialize 绑定事件或按名称找控件。运行时 XAML 不支持 x:Class、x:Bind 和代码事件属性。
+- FullBleed 让大小卡都铺满。为右上角菜单或关闭按钮、顶部拖动条和右下角缩放手柄预留空间。ExpandOnTap 默认为 true。插件自行处理手势时设为 false。
+- 用 context.IsDesktop、IsExpanded 和 InstanceId 选择布局与实例数据。通过 context.PopulateMenuAsync 向宿主提供的 MenuFlyout 添加操作。
+- 初始暂停。只在控件 Loaded 且 context.ActivityChanged 收到 true 后启动工作。收到 false 或 Unloaded 立即暂停，context.Closed 解除订阅并释放资源。静态界面无须创建计时器。
+- 复杂控件也可以改用 CreateView 返回 IPluginWidgetView，分别实现 Content、SetActive、PopulateMenuAsync 和 Dispose。两种工厂只填一个。
 
 ## 新增宿主卡片
 
@@ -18,9 +55,9 @@
 
 ## 全屏与后台开销
 
-前台无标题栏窗口覆盖所在显示器时，所有显示器的小组件统一暂停周期刷新。按显示器完整边界判断，允许一物理像素误差，排除桌面、任务栏、系统切换界面和常规带标题栏的最大化窗口。自动隐藏任务栏时，无边框最大化窗口可能与全屏具有相同边界。
+前台应用最大化、覆盖工作区或全屏时，按物理像素比较窗口与卡片边界，允许一像素误差。完全被覆盖的卡片暂停，部分可见或位于其他显示器的卡片继续刷新。桌面、任务栏与系统切换界面不作为遮挡窗口。
 
-- 采样循环共用 PauseSampling 的检测结果，缓存 500 ms。暂停期间每个现有循环每 1.5 秒检查一次，仅保留恢复检测，不排队补采。恢复后取最新读数，时钟按系统时间重新计算。静态卡不创建独立刷新计时器。
+- 宿主共享 400 ms 可见性检查。遮挡后取消采样并通知 SetActive(false)，保留控件和布局。展开期间暂停来源卡片。恢复时只刷新最新状态。
 - 在昂贵工作之前检查暂停和取消，异步读取返回时再次检查。暂停期间跳过新的硬件读取、曲线构建、时钟更新和周期磁盘枚举。已在执行的 I/O 可能正常结束。用户手动操作及工具箱其他功能拥有的监控任务保持独立。
 - 插件页面自行管理 CancellationToken、可见性和订阅。页面离开时停止轮询，重新进入只启动一份。宿主的暂停逻辑不会自动停止插件创建的线程或计时器。
 
@@ -33,7 +70,7 @@
 | 100%、150%、200% 缩放和负坐标副屏 | 详情不越界，四角无白框，桌面图标稳定 |
 | 连续展开 CPU、文件夹，再点击外部 | 无上一张卡残影，收回后最后一行完整，卡片仍可操作 |
 | 全屏视频或游戏保持 10 秒，再退出 | 采样计数在进入暂停后保持不变，恢复只取当前值。用性能分析器核对传感器调用和 UI 线程占用 |
-| 普通窗口最大化、显示桌面、关闭系统动画 | 正常刷新，禁用动画仍可展开与收回 |
+| 普通窗口最大化、显示桌面、关闭系统动画 | 被完全遮住时暂停，显示桌面后恢复，禁用动画仍可展开与收回 |
 | 两个同类副本分别修改、移除、重启 | 位置与内容独立，卸载后无残留回调 |
 
 运行 `dotnet test TubaWinUi3.Tests/TubaWinUi3.Tests.csproj --filter "FullyQualifiedName~GameMonitorBackendTests|FullyQualifiedName~DesktopWidgetLayoutTests|FullyQualifiedName~ComputerLayoutTests"` 检查边界和布局。视觉交接与帧时间需要在真实桌面验证。

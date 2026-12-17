@@ -21,12 +21,25 @@ description: 从零陪新手制作图吧工具箱 CE 插件，分轮提问，检
 
 先检查现有 csproj、tubatools.json、插件入口和宿主版本。沿用用户已有的包 ID、工具 ID 和设置键。新建项目时从本技能的 [HelloPlugin](assets/HelloPlugin/HelloPlugin.csproj) 复制源码、清单和 assets 到用户项目，排除 bin、obj。在项目副本内工作。
 
+## 性能与生命周期（强制验收）
+
+写代码前先列出持续占用资源的对象及其启停条件。涉及桌面卡片、播放器、动态图片、宠物、监控、轮询或常驻任务时，以下规则必须落实到实现和验证中。纯静态工具无需新建计时器。
+
+- **按可见性工作。** 不能只看 Loaded 或是否全屏。用户切走页面、宿主最小化或进托盘、前台最大化或全屏应用完全遮住卡片时，暂停被遮住的视图。按窗口实际位置判断，排除桌面和任务栏。部分遮挡、另一台显示器仍可见时保留可见视图。用户明确开启的独立后台任务与界面刷新分开管理。
+- **暂停要停止工作。** 停止计时器、帧回调、动画、轮播、GIF 播放、视频解码和不必要的网络、磁盘、传感器读取。不能只把透明度设为零。异步任务要能取消或丢弃过期结果。优先用事件，共用低频可见性检查，不为每张卡高频扫描窗口或反射整棵控件树。
+- **大小卡互斥。** 同一实例展开后停掉小卡的重复播放与采样，收回结束再恢复。点过内部控件后点外部、动画中途反向、连续打开不同卡片都要检查。恢复只取最新状态，按实际经过时间更新，不补画积压帧，不重复订阅。卸载、关闭、停用或热替换时解除事件，释放播放器、计时器和原生句柄。
+- **必须实测并报告。** 用相同数据、同样的卡片数，分别记录插件停用基线、可见、普通最大化遮挡、全屏、最小化、恢复和卸载后的宿主 CPU 与内存。每个状态稳定后采样至少 10 秒，记录进程、采样时长、计时器回调和媒体播放状态。至少重复三轮打开和关闭，检查是否出现重复解码、动画丢失或占用持续增长。卸载后应回到基线附近。隐藏时仍持续刷新或资源未释放，必须修复后再验收。无法实测要标明缺测项目和原因，不能把编译或单元测试通过写成性能达标。
+
+可参考 [MoreCard 源码](https://github.com/luolangaga/tubatools-morecard) 的 MoreCardPlugin.cs、Ui/WidgetViews.cs 和 Ui/WidgetMenu.cs，学习注册、暂停与媒体导入。先核对分支是否已经迁移到 RegisterWidget。若看到 WidgetPatcher 或 fullTrust 启动钩子，跳过旧版注入逻辑。禁止通过反射读写宿主私有字段、轮询控件树或模拟点击展开。
+
+独立小组件必须使用支持 RegisterWidget 的 SDK 和宿主（从 2.5.0 开始）。需要自定义界面时，优先让 CreateContent 返回 WinUI 控件或 XAML，按 IsExpanded 分别实现大小卡。FullBleed 可铺满内容区，关闭 ExpandOnTap 后可用自己的按钮调用 Expand 和 Collapse。要处理 ActivityChanged 和 Closed，复杂控件可改用 CreateView 和 IPluginWidgetView。2.4.0 的 ShowOnDashboard 只能生成工具快捷入口。先检查实际包与宿主能力。
+
 ## 选择实现
 
 - 同一领域的多个操作共用一个工具入口。无界面动作用 ExecuteAsync，有界面优先用 Xaml 和事件绑定。使用 XamlPath 时将文件打进包。Xaml、XamlPath、CreateContent、ExecuteAsync 四选一。
 - API v2 的入口实现 ITubaPlugin.Register(IPluginHost)，用 RegisterTool(PluginToolDefinition) 注册工具。插件页需要「打开」时用 RegisterOpen，确保 OpenToolAsync 指向真实的工具 ID。
 - 先查 [API 与打包约定](references/plugin-api.md) 再调用服务或修改权限。按需声明 icons 等能力，处理服务缺失。只有确需访问宿主内部对象时才讨论 fullTrust。它使插件依赖宿主实现，不能提供隔离。
-- 动画、窄窗口、全屏暂停与卸载清理按[交互和性能指南](references/widgets.md)处理。SDK 2.3.0 没有公开桌面卡片注册接口。本地宿主源码可能提供 ShowOnDashboard 快捷入口，但公开 NuGet 2.3.0 包中没有此属性。先检查项目引用的真实程序集，向用户说明快捷入口和自定义实时卡片的区别。如果用户要固定到桌面，明确宿主改动范围，不要虚构 RegisterWidget 或把普通工具页当成桌面卡片。
+- 动画、窄窗口、全屏暂停与卸载清理按[交互和性能指南](references/widgets.md)处理。检查 check-sdk.ps1 的 RegisterWidget 和 ShowOnDashboard 两个结果，分别确认自定义卡片与快捷入口。
 
 ## SDK 更新与小组件入口
 

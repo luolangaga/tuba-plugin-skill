@@ -16,13 +16,21 @@ foreach ($folder in $data.packageFolders.PSObject.Properties.Name) {
     try {
         $pe = [System.Reflection.PortableExecutable.PEReader]::new($stream)
         $reader = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+        $shortcut = $false
+        $widget = $false
         foreach ($handle in $reader.TypeDefinitions) {
             $type = $reader.GetTypeDefinition($handle)
-            if ($reader.GetString($type.Name) -ne 'PluginToolDefinition') { continue }
-            $names = foreach ($prop in $type.GetProperties()) { $reader.GetString($reader.GetPropertyDefinition($prop).Name) }
-            [pscustomobject]@{ Package = $lib[0].Name; ShowOnDashboard = $names -contains 'ShowOnDashboard' }
-            return
+            switch ($reader.GetString($type.Name)) {
+                'PluginToolDefinition' {
+                    $shortcut = @(foreach ($prop in $type.GetProperties()) { $reader.GetString($reader.GetPropertyDefinition($prop).Name) }) -contains 'ShowOnDashboard'
+                }
+                'IPluginHost' {
+                    $widget = @(foreach ($method in $type.GetMethods()) { $reader.GetString($reader.GetMethodDefinition($method).Name) }) -contains 'RegisterWidget'
+                }
+            }
         }
+        [pscustomobject]@{ Package = $lib[0].Name; ShowOnDashboard = $shortcut; RegisterWidget = $widget }
+        return
     } finally { if ($pe) { $pe.Dispose() }; $stream.Dispose() }
 }
 throw '没有找到可读的插件 SDK，不能判断是否支持该属性。'
